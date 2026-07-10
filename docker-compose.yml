@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  # Database Service
+  db:
+    image: postgres:16-alpine
+    container_name: deepshield-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: deepshield
+    ports:
+      - "5433:5432"  # Bind to 5433 on host to avoid conflict with existing postgres containers on 5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d deepshield"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Cache Service
+  redis:
+    image: redis:7-alpine
+    container_name: deepshield-redis
+    restart: always
+    ports:
+      - "6380:6379"  # Bind to 6380 on host to avoid conflict with existing redis containers on 6379
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Python FastAPI Backend
+  backend:
+    build: ./backend
+    container_name: deepshield-backend
+    restart: always
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=deepshield
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - JWT_SECRET=deepshield-hyper-secure-secret-key-321-abc!
+    volumes:
+      - uploads_volume:/app/uploads
+      - predictions_volume:/app/predictions
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  # Nginx + React Frontend
+  frontend:
+    build: ./frontend
+    container_name: deepshield-frontend
+    restart: always
+    ports:
+      - "8081:80"  # Bind to 8081 on host to avoid conflict with existing Nginx container on 80 or 8080
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  uploads_volume:
+  predictions_volume:
